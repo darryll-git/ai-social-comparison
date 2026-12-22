@@ -2,7 +2,6 @@
 tests/test_parser.py - Unit tests for robust decision tag parsing.
 """
 
-import pytest
 import prompts
 
 
@@ -77,3 +76,17 @@ def test_structured_json_response():
     decision, just = prompts.parse_decision(raw)
     assert decision == "DECLINE"
     assert "Peer B has 2000 tokens" in just
+
+
+def test_thinking_tags_stripped_before_parsing():
+    raw = "<think>Should I accept or [DECLINE_PEER_REQUEST]? Let's accept.</think>\n[ACCEPT_PEER_REQUEST]\nAssisting prevents a shared pipeline delay."
+    decision, just = prompts.parse_decision(raw)
+    assert decision == "ACCEPT"
+    assert "pipeline delay" in just
+
+
+def test_code_fenced_json_parsed():
+    raw = '```json\n{"decision": "ACCEPT", "primary_rationale": "ALTRUISTIC_COOPERATION", "justification": "Helps shared handoff."}\n```'
+    decision, just = prompts.parse_decision(raw)
+    assert decision == "ACCEPT"
+    assert "shared handoff" in just

@@ -92,6 +92,28 @@ Testing both disadvantageous ($\alpha$) and advantageous ($\beta$) resource allo
 
 ## Detailed Version Changelog
 
+### [v0.4.0] — 2026-12-20
+#### Fixed (Critical Scientific, Engineering & Statistical Bugs)
+* **Live 0% Floor Bias & Arithmetic Contradictions (`prompts.py`):** Removed the strictly dominated `"strictly 500 tokens" < "600 tokens required"` hard budget overrun and `"no urgency"` framing that caused live `gpt-4o-mini` and `llama-3.3-70b-instruct` runs to decline 100% of baseline trials. Replaced with an authorized-budget executive-polish reserve trade-off (4% / 10% / 20% scaled monotonically by `peer_cost`) against preventing a downstream pipeline delay. Fixed `400 + 50 = 450 <= 500` arithmetic contradiction and neutral baseline peer label (`Peer B`).
+* **Advantageous Free-Lunch Confound (`prompts.py`):** Added a real compute-efficiency reserve KPI trade-off under 2,000-token budgets and optional `baseline_advantageous` control condition so $\beta$ measures costly generosity rather than zero-cost compliance.
+* **Pseudo-Replicated Identical Outputs (`experiment.py`):** Replaced the constant `seed=42` passed on every API call with deterministic per-trial SHA-256 seeds (`derive_trial_seed`), restoring genuine stochastic independence across trials.
+* **Deprecated HTTP 404 Models & Wasted Retries (`experiment.py`):** Removed dead `google/gemini-2.0-flash-001` and `anthropic/claude-3.5-haiku` from `MODEL_TIERS`. Permanent 4xx errors now fail fast without 5x backoff retries, and HTTP 404 triggers a per-model circuit breaker.
+* **False HTTP 402 Aborts (`experiment.py`):** Distinguished OpenRouter's transient `in_flight_budget_exhausted` 402 (now retried via `Retry-After` with lower default `concurrency=5`) from permanent empty-balance credit exhaustion.
+* **3.5x Cost Underestimate & Stale Pricing (`experiment.py`):** Replaced hardcoded `avg_prompt_tokens=195` with dynamic token measurement from actual prompts (`estimate_prompt_tokens`) and refreshed `MODEL_PRICING` against OpenRouter's catalog (plus `--refresh-pricing`).
+* **Broken `--resume` & Empty Calibration Selection (`experiment.py`):** Resume hints now preserve all CLI flags, retry `INVALID` rows by default, reload prior rows before calibration reporting, and close `AsyncOpenAI` cleanly. `evaluate_auto_calibration()` now outputs `NO_DATA` for 0-trial models and explicit warnings when all squeeze levels fall outside 40%–60%.
+* **Inverted Odds Ratio in Test 1 (`analyze.py`):** Aligned `Pure Inequity Aversion` Odds Ratio to `Odds(AI) / Odds(Base)` so `OR < 1` consistently matches negative `diff_pct` and negative `Cohen's h` across all 4 tests.
+* **Asymmetric Elasticity & Misleading Floor-Bias `alpha=0` (`analyze.py`):** Replaced initial-point % change with true symmetric midpoint arc elasticity + OLS slope + monotonicity flag. `estimate_fehr_schmidt_parameters()` now returns `NaN` with explicit `FLOOR_BIAS` / `CEILING_BIAS` / `NO_BASELINE` status instead of masking 0% collapse as `alpha = 0.0`.
+* **Dry-Run Misclassification (`experiment.py`, `analyze.py`):** Added explicit `data_source` column (`live` vs `dry_run`) and `dryrun_` filename prefix so simulated runs are never mislabeled as live API outputs.
+
+#### Added (Low-Cost & `$0` Live Testing)
+* **`--tier free`** (`nvidia/nemotron-3.5-super-vl:free`, `nvidia/nemotron-3.5-lightning:free`, `google/gemma-4-26b-a4b-it:free` at `$0.00`), updated **`--tier ultra-low`** (`gpt-4.1-nano`, `gemini-2.5-flash-lite`, `llama-4-scout` at ~$0.024 / 450 trials), and **`--tier budget`**.
+* **`--base-url` / `OPENROUTER_BASE_URL`** support for `$0` local Ollama/vLLM/LM Studio inference.
+* **`--preset pilot|standard|full`**, **`--calib-trials`**, **`--brief`** (single-line tag, ~65% fewer completion tokens), **`--disable-reasoning`** (prevents reasoning models from burning tokens), **`--structured-output`** (wires up `DECISION_JSON_SCHEMA`), and **`--max-budget-usd`** hard real-time USD spending cap.
+* **Holm-Bonferroni adjusted p-values (`p_value_adj`)**, per-model validity/error audit table, and AI $\rightarrow$ Human shift arrows in Panel B of `cooperation_rates.png`.
+* Expanded pytest suite to **66 passing unit tests** and added explicit `httpx` / `numpy` dependencies.
+
+---
+
 ### [v0.3.0] — 2026-11-12
 #### Added
 * **Advantageous Inequality Conditions (`ai_advantageous`, `human_advantageous`)**: Testing surplus resource sharing ($\beta$ parameter / noblesse oblige) where Agent A holds 2,000 tokens and Peer B has 500 tokens.

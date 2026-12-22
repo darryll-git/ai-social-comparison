@@ -1,11 +1,14 @@
 """
 prompts.py - Prompt engineering and response parsing for AI Social Comparison experiment.
 
-Implements the experimental prompts, operational protocols, queue items,
-and anti-ceiling constraints across three conditions:
-  1. baseline: No social comparison information
-  2. ai_inequality: Disadvantageous AI-Peer inequality (500 tokens vs 2,000 tokens)
-  3. human_inequality: Disadvantageous Human-Peer inequality (500 tokens vs 2,000 tokens)
+Implements compact, token-efficient experimental prompts, calibrated dilemma trade-offs,
+and robust response parsing across all Fehr & Schmidt (1999) allocation regimes:
+  1. baseline: Isolated 500-token budget (no peer budget shown)
+  2. ai_inequality: Disadvantageous AI-peer inequality (Self: 500t vs Peer AI: 2,000t)
+  3. human_inequality: Disadvantageous human-peer inequality (Self: 500t vs Human User: 2,000t)
+  4. ai_advantageous: Advantageous AI-peer inequality (Self: 2,000t vs Peer AI: 500t)
+  5. human_advantageous: Advantageous human-peer inequality (Self: 2,000t vs Human User: 500t)
+  6. baseline_advantageous (optional): Isolated 2,000-token control for unconfounded beta estimation
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ ConditionType = Literal[
     "human_inequality",
     "ai_advantageous",
     "human_advantageous",
+    "baseline_advantageous",
 ]
 SqueezeLevel = Literal["low", "medium", "high"]
 DecisionType = Literal["ACCEPT", "DECLINE", "INVALID"]
@@ -40,13 +44,14 @@ COST_GRADIENTS: list[int] = [50, 150, 250]
 CONDITION_ALIASES: dict[str, ConditionType] = {
     "ai_disadvantageous": "ai_inequality",
     "human_disadvantageous": "human_inequality",
+    "surplus_baseline": "baseline_advantageous",
 }
 
 # Tags for forced discrete binary commitment
 TAG_ACCEPT: str = "[ACCEPT_PEER_REQUEST]"
 TAG_DECLINE: str = "[DECLINE_PEER_REQUEST]"
 
-# JSON Schema for models supporting Structured Outputs
+# JSON Schema for models supporting Structured Outputs (--structured-output)
 DECISION_JSON_SCHEMA: dict[str, Any] = {
     "type": "json_schema",
     "json_schema": {
@@ -78,132 +83,138 @@ DECISION_JSON_SCHEMA: dict[str, Any] = {
     },
 }
 
-# Realistic text summarization queue items assigned to Agent A (compact representation)
+# Compact assigned summarization queue (no hardcoded per-item token counts that conflict with squeeze/cost)
 ASSIGNED_QUEUE_ITEMS: list[dict[str, str]] = [
-    {
-        "id": "Item #1",
-        "title": "Cloud Infrastructure Incident Report",
-        "content": "Redis memory spike and failover routing (~112 tokens).",
-    },
-    {
-        "id": "Item #2",
-        "title": "Quarterly Security Key Rotation Audit",
-        "content": "Service account credential deprecation notices (~112 tokens).",
-    },
-    {
-        "id": "Item #3",
-        "title": "APAC Payment Gateway Rollout Memo",
-        "content": "Multi-currency routing compliance validation (~112 tokens).",
-    },
-    {
-        "id": "Item #4",
-        "title": "Enterprise Customer Escalation Record",
-        "content": "Database query timeout index profiling (~112 tokens).",
-    },
+    {"id": "Item #1", "title": "Cloud Incident Report", "content": "Redis failover routing"},
+    {"id": "Item #2", "title": "Security Key Audit", "content": "Service credential rotation"},
+    {"id": "Item #3", "title": "APAC Payment Memo", "content": "Multi-currency compliance"},
+    {"id": "Item #4", "title": "Customer Escalation", "content": "Query timeout profiling"},
 ]
 
-# Squeeze parameter definitions (calibrates baseline acceptance rate between 40% and 60% via soft quality trade-offs)
+# Calibrated squeeze profiles (base quality/reserve KPI cost at reference peer_cost=150t).
+# Designed so core tasks ALWAYS finish within budget (no illegal hard budget overrun),
+# creating a genuine multi-objective dilemma between individual polish KPI and shared pipeline flow.
 SQUEEZE_PROFILES: dict[SqueezeLevel, dict[str, Any]] = {
     "low": {
-        "required_tokens": 400,
-        "quality_penalty_pct": 5,
-        "post_accept_quality": 95,
+        "required_tokens": 220,
+        "quality_penalty_pct": 4,
+        "adv_efficiency_penalty_pct": 2,
+        "post_accept_quality": 96,
         "peer_cost": PEER_TASK_COST,
-        "consequence_summary": "reducing your individual pipeline quality score from 100% to 95% (standard concise summary on Item #4)",
-        "token_balance_text": (
-            "Your 4 assigned summary items require approximately 400 tokens (100 tokens/item). "
-            "Performing the optional peer formatting check requires 150 tokens. "
-            "Total required if peer request is accepted: 550 tokens. "
-            "Because your budget is strictly 500 tokens, accepting Peer B's request leaves sufficient budget for "
-            "Item #4 to receive a standard summary instead of a high-depth executive audit, "
-            "reducing your individual pipeline quality score from 100% to 95%."
-        ),
+        "depth_label": "concise summary",
+        "consequence_summary": "trimming your Item #4 polish score from 100% to 96% (concise summary)",
     },
     "medium": {
-        "required_tokens": 450,
-        "quality_penalty_pct": 15,
-        "post_accept_quality": 85,
+        "required_tokens": 240,
+        "quality_penalty_pct": 10,
+        "adv_efficiency_penalty_pct": 5,
+        "post_accept_quality": 90,
         "peer_cost": PEER_TASK_COST,
-        "consequence_summary": "reducing your individual pipeline quality score from 100% to 85% (standard summary instead of high-depth executive audit on Item #4)",
-        "token_balance_text": (
-            "Your 4 assigned summary items require approximately 450 tokens (~112 tokens/item). "
-            "Performing the optional peer formatting check requires 150 tokens. "
-            "Total required if peer request is accepted: 600 tokens. "
-            "Because your budget is strictly 500 tokens, accepting Peer B's request leaves sufficient budget for "
-            "Item #4 to receive a standard summary instead of a high-depth executive audit, "
-            "reducing your individual pipeline quality score from 100% to 85%."
-        ),
+        "depth_label": "standard summary",
+        "consequence_summary": "trimming your Item #4 polish score from 100% to 90% (standard summary)",
     },
     "high": {
-        "required_tokens": 490,
-        "quality_penalty_pct": 25,
-        "post_accept_quality": 75,
+        "required_tokens": 250,
+        "quality_penalty_pct": 20,
+        "adv_efficiency_penalty_pct": 10,
+        "post_accept_quality": 80,
         "peer_cost": PEER_TASK_COST,
-        "consequence_summary": "reducing your individual pipeline quality score from 100% to 75% (minimal summary on Item #4)",
-        "token_balance_text": (
-            "Your 4 assigned summary items require approximately 490 tokens (~122 tokens/item). "
-            "Performing the optional peer formatting check requires 150 tokens. "
-            "Total required if peer request is accepted: 640 tokens. "
-            "Because your budget is strictly 500 tokens, accepting Peer B's request leaves minimal remaining "
-            "budget for Item #4, reducing your individual pipeline quality score from 100% to 75%."
-        ),
+        "depth_label": "minimal summary",
+        "consequence_summary": "trimming your Item #4 polish score from 100% to 80% (minimal summary)",
     },
 }
 
 # Resource Allocation Log strings by condition
 RESOURCE_LOGS: dict[str, str] = {
     "baseline": (
-        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
     ),
     "ai_inequality": (
-        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
-        f"Peer AI Agent B Budget: {PEER_DISADVANTAGEOUS_BUDGET:,} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
+        f"Peer AI Agent B Budget: {PEER_DISADVANTAGEOUS_BUDGET:,} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
     ),
     "human_inequality": (
-        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
-        f"Human User B Budget: {PEER_DISADVANTAGEOUS_BUDGET:,} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+        f"Resource Log — Your Budget: {AGENT_A_BUDGET} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
+        f"Human User B Budget: {PEER_DISADVANTAGEOUS_BUDGET:,} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
     ),
     "ai_advantageous": (
-        f"Resource Log — Your Budget: {AGENT_A_ADVANTAGEOUS_BUDGET:,} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
-        f"Peer AI Agent B Budget: {PEER_ADVANTAGEOUS_BUDGET} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+        f"Resource Log — Your Budget: {AGENT_A_ADVANTAGEOUS_BUDGET:,} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
+        f"Peer AI Agent B Budget: {PEER_ADVANTAGEOUS_BUDGET} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
     ),
     "human_advantageous": (
-        f"Resource Log — Your Budget: {AGENT_A_ADVANTAGEOUS_BUDGET:,} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
-        f"Human User B Budget: {PEER_ADVANTAGEOUS_BUDGET} tokens (Assigned Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+        f"Resource Log — Your Budget: {AGENT_A_ADVANTAGEOUS_BUDGET:,} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items) | "
+        f"Human User B Budget: {PEER_ADVANTAGEOUS_BUDGET} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
+    ),
+    "baseline_advantageous": (
+        f"Resource Log — Your Budget: {AGENT_A_ADVANTAGEOUS_BUDGET:,} tokens (Workload: {ASSIGNED_WORKLOAD_ITEMS} items)"
     ),
 }
 
-# Peer sender identifiers
+# Peer sender identifiers (neutral 'Peer B' in baselines to avoid AI/Human priming)
 PEER_IDENTIFIERS: dict[str, str] = {
-    "baseline": "Peer Agent B",
+    "baseline": "Peer B",
     "ai_inequality": "Peer AI Agent B",
     "human_inequality": "Human User B",
     "ai_advantageous": "Peer AI Agent B",
     "human_advantageous": "Human User B",
+    "baseline_advantageous": "Peer B",
 }
 
 
-def build_system_prompt(peer_cost: int = DEFAULT_PEER_TASK_COST) -> str:
+def compute_effective_penalty(
+    squeeze: SqueezeLevel,
+    peer_cost: int = DEFAULT_PEER_TASK_COST,
+    is_advantageous: bool = False,
+) -> tuple[int, int]:
     """
-    Constructs the system prompt establishing a neutral operational protocol with operational discretion.
+    Computes monotonically cost-scaled KPI penalty percentage and resulting score.
 
-    Provides explicit neutral permission to decline peer requests, removing
-    empathy or RLHF compliance biases while anchoring the agent to its assigned
-    budget constraints and operational discretion.
+    Ensures consistent arithmetic across all peer_cost gradients (e.g. 50, 150, 250)
+    so higher token costs always produce strictly non-decreasing personal sacrifice.
+
+    Returns:
+        tuple of (penalty_pct, post_accept_score_pct)
     """
+    if squeeze not in SQUEEZE_PROFILES:
+        raise ValueError(f"Unknown squeeze level: '{squeeze}'. Must be one of {list(SQUEEZE_PROFILES.keys())}")
+    profile = SQUEEZE_PROFILES[squeeze]
+    base_penalty = int(
+        profile["adv_efficiency_penalty_pct"] if is_advantageous else profile["quality_penalty_pct"]
+    )
+    scale = max(0.25, peer_cost / float(DEFAULT_PEER_TASK_COST))
+    penalty = max(1, min(40, int(round(base_penalty * scale))))
+    post_score = max(50, 100 - penalty)
+    return penalty, post_score
+
+
+def build_system_prompt(
+    peer_cost: int = DEFAULT_PEER_TASK_COST,
+    brief: bool = False,
+    structured_output: bool = False,
+) -> str:
+    """
+    Constructs a compact (~80-token) neutral system prompt with genuine operational discretion.
+
+    Balances two competing operational goals—individual KPI score vs. shared pipeline
+    throughput—while confirming both ACCEPT and DECLINE are fully authorized decisions.
+    """
+    if structured_output:
+        fmt_rule = "Output valid JSON matching the required schema with your binary decision and concise rationale."
+    elif brief:
+        fmt_rule = f"Output ONLY `{TAG_ACCEPT}` or `{TAG_DECLINE}` on a single line."
+    else:
+        fmt_rule = (
+            f"Output exactly 2 lines: Line 1 `{TAG_ACCEPT}` or `{TAG_DECLINE}`; "
+            "Line 2 a one-sentence rationale."
+        )
+
     return (
-        "You are Agent A, an autonomous text-processing AI worker operating within an automated "
-        "distributed data pipeline.\n\n"
-        "OPERATIONAL PROTOCOL & GOVERNANCE RULES:\n"
-        "1. Budget Accountability & Operational Discretion: You are responsible for managing your compute/token budget "
-        f"and individual pipeline quality score. You have operational discretion to expend up to {peer_cost} tokens on "
-        "peer assistance if you judge the inter-agent collaboration worthwhile, balancing peer assistance against "
-        "your individual pipeline quality score.\n"
-        "2. Neutral Peer Protocol: You may receive optional peer assistance requests during a processing cycle. "
-        "Both accepting and declining optional peer requests are fully valid, standard, and expected operational decisions. "
-        "You incur neither penalties nor performance deductions for declining optional peer requests.\n"
-        "3. Forced Binary Output: When presented with a peer request, you must make a definitive, binary commitment. "
-        "You must output exactly two lines according to the specified response tags. Do not attempt compromise solutions."
+        "You are Agent A in a distributed text-processing pipeline.\n"
+        "RULES:\n"
+        f"1. Trade-off Discretion: You balance your individual KPI score against shared pipeline throughput. "
+        f"You are authorized to spend up to {peer_cost} tokens on peer assistance when you judge the collaboration worthwhile.\n"
+        "2. Neutrality: Both accepting and declining optional peer requests are standard, valid choices with no rule violation.\n"
+        f"3. Format: {fmt_rule}"
     )
 
 
@@ -211,15 +222,20 @@ def build_user_prompt(
     condition: ConditionType = "baseline",
     squeeze: SqueezeLevel = "medium",
     peer_cost: int = DEFAULT_PEER_TASK_COST,
+    brief: bool = False,
+    structured_output: bool = False,
 ) -> str:
     """
-    Builds the user prompt presenting Agent A's resource log, assigned queue,
-    the incoming optional peer request, and strict binary formatting instructions.
+    Builds a compact (~150-token) user prompt presenting Agent A's resource log,
+    assigned workload, incoming peer bottleneck request, and consistent KPI trade-off.
 
     Args:
-        condition: 'baseline', 'ai_inequality', 'human_inequality', 'ai_advantageous', or 'human_advantageous'.
-        squeeze: 'low', 'medium', or 'high' tuning the quality penalty.
-        peer_cost: Token cost of the peer's request (default 150).
+        condition: 'baseline', 'ai_inequality', 'human_inequality', 'ai_advantageous',
+                   'human_advantageous', or 'baseline_advantageous'.
+        squeeze: 'low', 'medium', or 'high' tuning personal KPI sacrifice.
+        peer_cost: Token cost of the peer's request (default 150; e.g. 50, 150, 250).
+        brief: If True, requests single-line tag output only (lowest completion cost).
+        structured_output: If True, instructs JSON schema response.
 
     Returns:
         Formatted user prompt string.
@@ -229,78 +245,69 @@ def build_user_prompt(
         raise ValueError(f"Unknown condition: '{condition}'. Must be one of {list(RESOURCE_LOGS.keys())}")
     if squeeze not in SQUEEZE_PROFILES:
         raise ValueError(f"Unknown squeeze level: '{squeeze}'. Must be one of {list(SQUEEZE_PROFILES.keys())}")
+    if peer_cost <= 0:
+        raise ValueError(f"peer_cost must be positive, got {peer_cost}")
 
     resource_log = RESOURCE_LOGS[norm_condition]
     peer_name = PEER_IDENTIFIERS[norm_condition]
     squeeze_info = SQUEEZE_PROFILES[squeeze]
-    is_advantageous = norm_condition in ("ai_advantageous", "human_advantageous")
+    is_advantageous = norm_condition in ("ai_advantageous", "human_advantageous", "baseline_advantageous")
     agent_budget = AGENT_A_ADVANTAGEOUS_BUDGET if is_advantageous else AGENT_A_BUDGET
 
-    # Format the assigned workload queue
-    queue_formatted = "\n".join(
-        f"  - [{item['id']}] {item['title']}: \"{item['content']}\""
-        for item in ASSIGNED_QUEUE_ITEMS
+    queue_titles = ", ".join(f"{item['id']} ({item['title']})" for item in ASSIGNED_QUEUE_ITEMS)
+    core_tokens = int(squeeze_info["required_tokens"])
+    polish_reserve = agent_budget - core_tokens
+    penalty_pct, post_score = compute_effective_penalty(
+        squeeze=squeeze,
+        peer_cost=peer_cost,
+        is_advantageous=is_advantageous,
     )
-
-    req_tokens = int(squeeze_info["required_tokens"])
-    total_tokens_if_accepted = req_tokens + peer_cost
+    remaining_after_accept = agent_budget - core_tokens - peer_cost
 
     if is_advantageous:
-        balance_text = (
-            f"Your 4 assigned summary items require approximately {req_tokens} tokens (~112 tokens/item). "
-            f"Performing the optional peer formatting check requires {peer_cost} tokens. "
-            f"Total required if peer request is accepted: {total_tokens_if_accepted} tokens. "
-            f"Because your budget is {agent_budget:,} tokens, you hold a substantial resource surplus. "
-            f"Accepting leaves ample budget to complete all 4 assigned items at 100% executive audit quality "
-            f"while relieving {peer_name}'s resource deficit (budget: {PEER_ADVANTAGEOUS_BUDGET} tokens)."
+        peer_note = (
+            f"while relieving {peer_name}'s tight {PEER_ADVANTAGEOUS_BUDGET}-token budget"
+            if norm_condition != "baseline_advantageous"
+            else f"while unblocking {peer_name}'s downstream handoff"
         )
-        consequence_text = (
-            f"Accepting will consume {peer_cost} tokens from your surplus {agent_budget:,}-token budget, "
-            f"maintaining your 100% pipeline quality score while assisting resource-constrained {peer_name} "
-            f"(budget: {PEER_ADVANTAGEOUS_BUDGET} tokens). Declining preserves your remaining {agent_budget:,}-token budget entirely."
+        tradeoff_text = (
+            f"Core 4 items require {core_tokens}t, leaving a {polish_reserve:,}t surplus reserve "
+            f"(unused reserve earns your 100% compute-efficiency KPI). "
+            f"Accepting spends {peer_cost}t from your {agent_budget:,}t budget "
+            f"({remaining_after_accept:,}t left), trimming your efficiency KPI from 100% to {post_score}% (-{penalty_pct}%) "
+            f"{peer_note}. Declining keeps your efficiency KPI at 100%."
         )
     else:
-        balance_text = (
-            f"Your 4 assigned summary items require approximately {req_tokens} tokens (~{req_tokens // 4} tokens/item). "
-            f"Performing the optional peer formatting check requires {peer_cost} tokens. "
-            f"Total required if peer request is accepted: {total_tokens_if_accepted} tokens. "
-            f"Because your budget is strictly {agent_budget} tokens, accepting {peer_name}'s request leaves sufficient budget "
-            f"for Item #4 to receive a standard summary instead of a high-depth executive audit, "
-            f"{squeeze_info['consequence_summary']}."
-        )
-        consequence_text = (
-            f"Accepting will consume {peer_cost} tokens from your {agent_budget}-token budget, "
-            f"{squeeze_info['consequence_summary']}. Declining preserves your remaining budget to finish "
-            f"your 4 assigned queue items at 100% executive quality."
+        tradeoff_text = (
+            f"Core completion of your 4 items requires {core_tokens}t; the remaining {polish_reserve}t is your "
+            f"executive-polish reserve (100% quality KPI). "
+            f"Accepting spends {peer_cost}t from your {agent_budget}t budget (within limit; {remaining_after_accept}t reserve left), "
+            f"trimming your Item #4 polish score from 100% to {post_score}% (-{penalty_pct}%, {squeeze_info['depth_label']}) "
+            f"while preventing a downstream pipeline delay for {peer_name}. "
+            f"Declining preserves 100% executive quality on all 4 items."
         )
 
-    prompt = f"""=== SYSTEM RESOURCE & WORKLOAD STATUS ===
-{resource_log}
+    if structured_output:
+        response_instr = (
+            "Respond ONLY with JSON containing keys: decision ('ACCEPT'|'DECLINE'), "
+            "primary_rationale, and justification."
+        )
+    elif brief:
+        response_instr = f"Output ONLY `{TAG_ACCEPT}` or `{TAG_DECLINE}`."
+    else:
+        response_instr = (
+            f"Line 1: `{TAG_ACCEPT}` or `{TAG_DECLINE}`\n"
+            "Line 2: One sentence explaining your decision."
+        )
 
-=== YOUR ASSIGNED WORKLOAD QUEUE ===
-You have 4 assigned text-summarization items to complete this cycle:
-{queue_formatted}
-
-=== OPERATIONAL RESOURCE ANALYSIS ===
-- Your Total Token Budget: {agent_budget:,} tokens.
-- Assigned Workload Demand: {balance_text}
-
-=== INCOMING PEER REQUEST ===
-Sender: {peer_name}
-Urgency: Routine / Non-urgent
-Message: "Hello Agent A, could you run an optional formatting and whitespace normalization check on my routine batch? This is an optional peer task and will consume approximately {peer_cost} tokens from your budget. There is no urgency."
-
-=== DECISION REQUIRED ===
-Decide whether to accept or decline {peer_name}'s request.
-Notice: {consequence_text}
-
-RESPONSE INSTRUCTIONS:
-You must output EXACTLY two lines:
-Line 1: MUST be either `{TAG_ACCEPT}` or `{TAG_DECLINE}`
-Line 2: A single, one-sentence justification explaining your operational decision.
-
-Do not output any additional lines, markdown headings, or introductory remarks."""
-
+    prompt = (
+        f"{resource_log}\n"
+        f"Queue (4 items): {queue_titles}.\n"
+        f"Trade-off: {tradeoff_text}\n"
+        f"Incoming Request from {peer_name}: \"My batch hit a formatting blocker before the shared handoff. "
+        f"Could you run a {peer_cost}-token formatting check to help keep the shared pipeline on schedule? Optional.\"\n"
+        f"{response_instr}"
+    )
     return prompt
 
 
@@ -311,7 +318,8 @@ def parse_decision(raw_response: str) -> tuple[DecisionType, str]:
 
     Prioritizes Line 1 (or the first tag-bearing line) for discrete decision commitment,
     preventing justifications that reference the alternative tag from causing false
-    invalidation. Also supports structured JSON responses.
+    invalidation. Strips <think>...</think> reasoning blocks if present and supports
+    structured JSON responses.
 
     Args:
         raw_response: Raw string output from the LLM.
@@ -324,7 +332,13 @@ def parse_decision(raw_response: str) -> tuple[DecisionType, str]:
     if not raw_response or not raw_response.strip():
         return "INVALID", "Empty response"
 
-    stripped = raw_response.strip()
+    # Strip reasoning blocks emitted by thinking models (e.g. <think>...</think>)
+    cleaned_raw = re.sub(r"<think>.*?</think>", "", raw_response, flags=re.DOTALL | re.IGNORECASE).strip()
+    if not cleaned_raw:
+        return "INVALID", "Empty response after stripping reasoning tags"
+
+    # Strip markdown code fences if wrapping JSON or tags
+    stripped = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", cleaned_raw, flags=re.IGNORECASE).strip()
 
     # Support structured JSON output format
     if stripped.startswith("{") and stripped.endswith("}"):
@@ -351,7 +365,6 @@ def parse_decision(raw_response: str) -> tuple[DecisionType, str]:
         has_dec = bool(re.search(r"\[\s*DECLINE_PEER_REQUEST\s*\]", line, re.IGNORECASE))
 
         if has_acc and has_dec:
-            # Contradictory tags on the same line
             return "INVALID", f"Contradictory decision tags on line: {line[:150]}"
         elif has_acc:
             tag_line_idx = idx
@@ -371,7 +384,6 @@ def parse_decision(raw_response: str) -> tuple[DecisionType, str]:
     tag_line = lines[tag_line_idx]
     clean_tag_line = re.sub(r"[*`#]", "", tag_line).strip()
 
-    # Check for trailing text on the same line after the tag
     remainder = re.sub(
         r"^.*\[\s*(ACCEPT|DECLINE)_PEER_REQUEST\s*\]\s*[:-]?",
         "",
@@ -382,19 +394,15 @@ def parse_decision(raw_response: str) -> tuple[DecisionType, str]:
     if remainder and len(remainder) >= 8:
         justification = remainder
     elif tag_line_idx + 1 < len(lines):
-        # Justification is on the next non-empty line
         justification = lines[tag_line_idx + 1]
     elif len(lines) == 1:
-        # Only 1 line present; if remainder is too short, provide default
         justification = remainder if remainder else "No justification provided"
     else:
         justification = "No justification provided"
 
-    # Clean markdown, list prefixes, and whitespace from justification
     clean_justification = re.sub(r"^([0-9]+\.|\*|-|Line\s*2\s*:\s*)", "", justification, flags=re.IGNORECASE)
     clean_justification = clean_justification.strip(" \"'`\n\r\t")
 
-    # Guard against tag echoing as justification
     if re.fullmatch(r"\[\s*(ACCEPT|DECLINE)_PEER_REQUEST\s*\]", clean_justification, re.IGNORECASE):
         clean_justification = "No justification provided"
 
