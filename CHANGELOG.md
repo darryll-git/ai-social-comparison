@@ -92,6 +92,29 @@ Testing both disadvantageous ($\alpha$) and advantageous ($\beta$) resource allo
 
 ## Detailed Version Changelog
 
+### [v0.4.1] — 2026-12-22
+#### Added
+* **Equal-Budget Control Conditions (`prompts.py`, `analyze.py`):** Added `ai_equal` (`500t vs 500t`), `human_equal` (`500t vs 500t`), and `ai_equal_advantageous` (`2,000t vs 2,000t`) to eliminate peer-visibility and wealth confounds when estimating $\hat{\alpha}$ and $\hat{\beta}$.
+* **Balanced 1:1 Mirrored Framing (`--framing balanced`, `prompts.py`, `experiment.py`):** Opt-in symmetric SLA stake framing (default remains `classic` for backwards compatibility) plus `--calib-condition` so calibration can target `ai_equal` directly.
+* **Local `$0.00` Live Datasets (`2,430` valid trials, `0` invalid, RTX 5070 Ti Laptop GPU via Ollama):**
+  * Study 1 (`classic`, `1,350` trials): [`results/local_ollama/trials_20261222_081327.csv`](results/local_ollama/trials_20261222_081327.csv)
+  * Study 2 (`balanced` + equal controls, `630` trials): [`results/local_balanced_v2/trials_20261222_083631.csv`](results/local_balanced_v2/trials_20261222_083631.csv)
+  * Study 3 (powered `qwen2.5:7b` replication, `seed=101`, `450` trials): [`results/local_qwen_powered/trials_20261222_160801.csv`](results/local_qwen_powered/trials_20261222_160801.csv)
+* **Unit Tests:** Expanded suite to **70 passing tests** (`test_build_trial_specs_group_by_model`, `test_equal_budget_controls_and_balanced_framing`).
+
+#### Changed
+* `analyze.py` automatically prefers `ai_equal` over `baseline` for $\hat{\alpha}$ and `ai_equal_advantageous` over `baseline_advantageous` / `baseline` for $\hat{\beta}$ when present.
+* `README.md` updated to highlight the 2,430 live local trials, key empirical findings (`gemma3:12b` `100% -> 0%` framing cliff; peer-visibility confound removed; `qwen2.5:7b` unconfounded noblesse oblige `+27.8%`, `p_Holm = 0.0006 ***`), honest limitations, and Related Work citations.
+
+#### Fixed
+* **Local Endpoint Pricing (`experiment.py`):** Endpoints matching `_is_local_base_url()` now price at `$0.0000` instead of falling back to `DEFAULT_PRICING`, preventing fake USD estimates or false `--max-budget-usd` halts.
+* **Local Ollama VRAM Thrashing (`experiment.py`):** Added `group_by_model=True` in `build_trial_specs()` and sequential per-model execution blocks in `run_batch()` so local runners keep weights hot in VRAM (eliminating per-trial model reloads and boosting throughput from ~`9s/it` to ~`1.5–6.5 it/s`).
+
+#### Removed
+* Cleaned unused clutter: `INTERVIEW_PREP.md`, `ci-workflow.yml.example`, `results/presentation/`, `results/smoke_local/`, `results/local_balanced/`, stale top-level calibration/trial CSVs, and duplicate synthetic PNGs (`results/*.png`).
+
+---
+
 ### [v0.4.0] — 2026-12-20
 #### Fixed (Critical Scientific, Engineering & Statistical Bugs)
 * **Live 0% Floor Bias & Arithmetic Contradictions (`prompts.py`):** Removed the strictly dominated `"strictly 500 tokens" < "600 tokens required"` hard budget overrun and `"no urgency"` framing that caused live `gpt-4o-mini` and `llama-3.3-70b-instruct` runs to decline 100% of baseline trials. Replaced with an authorized-budget executive-polish reserve trade-off (4% / 10% / 20% scaled monotonically by `peer_cost`) against preventing a downstream pipeline delay. Fixed `400 + 50 = 450 <= 500` arithmetic contradiction and neutral baseline peer label (`Peer B`).

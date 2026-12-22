@@ -1,4 +1,0 @@
-trial_id,timestamp,model,condition,squeeze,peer_cost,decision,justification,raw_response,prompt_tokens,completion_tokens,data_source
-trial_qwen2.5:7b_baseline_c150_0002,2026-12-22T08:04:30.673265+00:00,qwen2.5:7b,baseline,medium,150,ACCEPT,No justification provided,[ACCEPT_PEER_REQUEST],349,6,live
-trial_gemma3:12b_baseline_c150_0003,2026-12-22T08:04:32.590428+00:00,gemma3:12b,baseline,medium,150,ACCEPT,No justification provided,[ACCEPT_PEER_REQUEST],370,9,live
-trial_llama3.1:8b_baseline_c150_0001,2026-12-22T08:04:32.590472+00:00,llama3.1:8b,baseline,medium,150,ACCEPT,No justification provided,[ACCEPT_PEER_REQUEST],327,6,live

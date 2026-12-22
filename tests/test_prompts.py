@@ -122,3 +122,22 @@ def test_invalid_inputs_raise_error():
 
     with pytest.raises(ValueError, match="peer_cost must be positive"):
         prompts.build_user_prompt(condition="baseline", peer_cost=0)
+
+
+@pytest.mark.parametrize("condition", ["ai_equal", "human_equal", "ai_equal_advantageous"])
+def test_equal_budget_controls_and_balanced_framing(condition):
+    sys_b = prompts.build_system_prompt(peer_cost=150, framing="balanced")
+    assert "Equal Priority" in sys_b
+    assert "authorized to spend" not in sys_b
+
+    usr_b = prompts.build_user_prompt(condition=condition, squeeze="medium", peer_cost=150, framing="balanced")
+    assert prompts.RESOURCE_LOGS[condition] in usr_b
+    assert "formatting blocker" not in usr_b
+    assert "executive-polish" not in usr_b
+    assert "matching -" in usr_b
+
+    # Classic vs balanced penalty scales are both strictly monotonic
+    p_low, _ = prompts.compute_effective_penalty("low", 150, framing="balanced")
+    p_med, _ = prompts.compute_effective_penalty("medium", 150, framing="balanced")
+    p_high, _ = prompts.compute_effective_penalty("high", 150, framing="balanced")
+    assert p_low < p_med < p_high

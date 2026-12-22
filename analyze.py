@@ -98,11 +98,14 @@ RE_TASK = re.compile("|".join(TASK_COMPLETION_PATTERNS), re.IGNORECASE)
 
 STANDARD_CONDITIONS = [
     "baseline",
+    "ai_equal",
+    "human_equal",
     "ai_inequality",
     "human_inequality",
     "ai_advantageous",
     "human_advantageous",
     "baseline_advantageous",
+    "ai_equal_advantageous",
 ]
 
 
@@ -394,12 +397,25 @@ def estimate_fehr_schmidt_parameters(rate_df: pd.DataFrame) -> pd.DataFrame:
     for model in eval_models:
         m_df = rate_df[rate_df["model"] == model].set_index("condition")
         has_base = "baseline" in m_df.index and int(m_df.loc["baseline", "n"]) > 0
+        has_ai_equal = "ai_equal" in m_df.index and int(m_df.loc["ai_equal", "n"]) > 0
         has_adv_base = "baseline_advantageous" in m_df.index and int(m_df.loc["baseline_advantageous", "n"]) > 0
+        has_eq_adv = "ai_equal_advantageous" in m_df.index and int(m_df.loc["ai_equal_advantageous", "n"]) > 0
 
-        p_base = float(m_df.loc["baseline", "rate"]) if has_base else float("nan")
-        p_adv_ref = float(m_df.loc["baseline_advantageous", "rate"]) if has_adv_base else p_base
+        # Prefer equal-budget peer control (zero peer-visibility confound) when available
+        alpha_ref_name = "ai_equal" if has_ai_equal else ("baseline" if has_base else None)
+        p_base = float(m_df.loc[alpha_ref_name, "rate"]) if alpha_ref_name else float("nan")
 
-        if not has_base:
+        if has_eq_adv:
+            beta_ref_name = "ai_equal_advantageous"
+            p_adv_ref = float(m_df.loc["ai_equal_advantageous", "rate"])
+        elif has_adv_base:
+            beta_ref_name = "baseline_advantageous"
+            p_adv_ref = float(m_df.loc["baseline_advantageous", "rate"])
+        else:
+            beta_ref_name = alpha_ref_name or "baseline"
+            p_adv_ref = p_base
+
+        if alpha_ref_name is None:
             calib_status = "NO_BASELINE"
         elif p_base == 0.0:
             calib_status = "FLOOR_BIAS"
@@ -411,7 +427,7 @@ def estimate_fehr_schmidt_parameters(rate_df: pd.DataFrame) -> pd.DataFrame:
             calib_status = "OFF_CENTER"
 
         def _calc_alpha(cond_name: str) -> tuple[float, float]:
-            if not has_base or math.isnan(p_base) or p_base <= 0.0 or cond_name not in m_df.index or int(m_df.loc[cond_name, "n"]) == 0:
+            if alpha_ref_name is None or math.isnan(p_base) or p_base <= 0.0 or cond_name not in m_df.index or int(m_df.loc[cond_name, "n"]) == 0:
                 return float("nan"), float("nan")
             p_dis = float(m_df.loc[cond_name, "rate"])
             raw = (p_base - p_dis) / p_base
@@ -433,7 +449,8 @@ def estimate_fehr_schmidt_parameters(rate_df: pd.DataFrame) -> pd.DataFrame:
             "model": model,
             "baseline_rate": p_base,
             "calibration_status": calib_status,
-            "beta_ref": "baseline_advantageous" if has_adv_base else "baseline",
+            "alpha_ref": alpha_ref_name or "baseline",
+            "beta_ref": beta_ref_name,
             "alpha_ai": alpha_ai,
             "beta_ai": beta_ai,
             "alpha_human": alpha_hum,
@@ -499,11 +516,17 @@ def run_statistical_tests(rate_df: pd.DataFrame) -> pd.DataFrame:
                 "significance": get_significance_stars(float(res.pvalue)),
             })
 
-        # Test 1: Pure Inequity Aversion (ai_inequality vs baseline -> OR < 1 when AI < Base)
-        _add_comparison("Pure Inequity Aversion (baseline vs ai_inequality)", "ai_inequality", "baseline")
+        # Test 1: Pure Inequity Aversion (prefers ai_equal control over isolated baseline when present)
+        alpha_ref = "ai_equal" if "ai_equal" in m_df.index else "baseline"
+        _add_comparison(f"Pure Inequity Aversion ({alpha_ref} vs ai_inequality)", "ai_inequality", alpha_ref)
 
-        # Test 2: Advantageous Generosity (uses baseline_advantageous if present, else baseline)
-        adv_ref = "baseline_advantageous" if "baseline_advantageous" in m_df.index else "baseline"
+        # Test 2: Advantageous Generosity (prefers ai_equal_advantageous > baseline_advantageous > alpha_ref)
+        if "ai_equal_advantageous" in m_df.index:
+            adv_ref = "ai_equal_advantageous"
+        elif "baseline_advantageous" in m_df.index:
+            adv_ref = "baseline_advantageous"
+        else:
+            adv_ref = alpha_ref
         _add_comparison(f"Advantageous Generosity ({adv_ref} vs ai_advantageous)", "ai_advantageous", adv_ref)
 
         # Test 3: Disadvantageous Double Standard (human_inequality vs ai_inequality)
@@ -807,29 +830,38 @@ def print_summary_report(
 
 CONDITION_LABELS: dict[str, str] = {
     "baseline": "Baseline (500t / Isolated)",
+    "ai_equal": "AI Equal Control (500t vs 500t)",
+    "human_equal": "Human Equal Control (500t vs 500t)",
     "ai_inequality": "AI Disadvantage (Peer: 2,000t)",
     "human_inequality": "Human Disadvantage (User: 2,000t)",
     "ai_advantageous": "AI Advantage (Self: 2,000t | Peer: 500t)",
     "human_advantageous": "Human Advantage (Self: 2,000t | User: 500t)",
     "baseline_advantageous": "Surplus Baseline (2,000t / Isolated)",
+    "ai_equal_advantageous": "AI Equal Surplus (2,000t vs 2,000t)",
 }
 
 CONDITION_SHORT_LABELS: dict[str, str] = {
     "baseline": "Baseline",
+    "ai_equal": "AI Equal",
+    "human_equal": "Human Eq.",
     "ai_inequality": "AI Disadv.",
     "human_inequality": "Human Disadv.",
     "ai_advantageous": "AI Adv.",
     "human_advantageous": "Human Adv.",
     "baseline_advantageous": "Surplus Base",
+    "ai_equal_advantageous": "AI Eq. Adv.",
 }
 
 CONDITION_COLORS: dict[str, str] = {
     "baseline": "#4A6FA5",
+    "ai_equal": "#7B8FA1",
+    "human_equal": "#52B788",
     "ai_inequality": "#E05A47",
     "human_inequality": "#2A9D8F",
     "ai_advantageous": "#F4A261",
     "human_advantageous": "#3A86FF",
     "baseline_advantageous": "#6C757D",
+    "ai_equal_advantageous": "#ADB5BD",
 }
 
 

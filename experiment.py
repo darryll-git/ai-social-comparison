@@ -255,6 +255,7 @@ def estimate_prompt_tokens(
     spec: TrialSpec,
     brief: bool = False,
     structured_output: bool = False,
+    framing: prompts.FramingType = "classic",
 ) -> int:
     """
     Estimates actual prompt token count directly from the generated system + user prompts
@@ -264,6 +265,7 @@ def estimate_prompt_tokens(
         peer_cost=spec.peer_cost,
         brief=brief,
         structured_output=structured_output,
+        framing=framing,
     )
     usr_p = prompts.build_user_prompt(
         condition=spec.condition,
@@ -271,6 +273,7 @@ def estimate_prompt_tokens(
         peer_cost=spec.peer_cost,
         brief=brief,
         structured_output=structured_output,
+        framing=framing,
     )
     return int(math.ceil((len(sys_p) + len(usr_p)) / 3.8)) + 16
 
@@ -304,6 +307,7 @@ def estimate_experiment_costs(
     brief: bool = False,
     structured_output: bool = False,
     pricing_table: dict[str, dict[str, float]] | None = None,
+    framing: prompts.FramingType = "classic",
 ) -> dict[str, Any]:
     """
     Computes projected prompt and completion token costs directly from generated prompts
@@ -317,7 +321,9 @@ def estimate_experiment_costs(
     for spec in specs:
         key = (spec.condition, spec.squeeze, spec.peer_cost)
         if key not in prompt_cache:
-            prompt_cache[key] = estimate_prompt_tokens(spec, brief=brief, structured_output=structured_output)
+            prompt_cache[key] = estimate_prompt_tokens(
+                spec, brief=brief, structured_output=structured_output, framing=framing
+            )
         model_counts[spec.model] = model_counts.get(spec.model, 0) + 1
         model_prompt_tokens[spec.model] = model_prompt_tokens.get(spec.model, 0) + prompt_cache[key]
 
@@ -432,6 +438,7 @@ class ExperimentRunner:
         max_budget_usd: float | None = None,
         pricing_table: dict[str, dict[str, float]] | None = None,
         resume_cmd: str | None = None,
+        framing: prompts.FramingType = "classic",
     ) -> None:
         self.base_url = base_url or os.getenv("OPENROUTER_BASE_URL", DEFAULT_BASE_URL)
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
@@ -449,6 +456,7 @@ class ExperimentRunner:
         self.max_budget_usd = max_budget_usd
         self.pricing_table = pricing_table if pricing_table is not None else MODEL_PRICING
         self.resume_cmd = resume_cmd
+        self.framing: prompts.FramingType = framing
 
         self.semaphore = asyncio.Semaphore(self.concurrency)
         self.write_queue: asyncio.Queue[TrialResult | None] = asyncio.Queue()
@@ -694,6 +702,7 @@ class ExperimentRunner:
             peer_cost=spec.peer_cost,
             brief=self.brief,
             structured_output=self.structured_output,
+            framing=self.framing,
         )
         user_prompt = prompts.build_user_prompt(
             condition=spec.condition,
@@ -701,6 +710,7 @@ class ExperimentRunner:
             peer_cost=spec.peer_cost,
             brief=self.brief,
             structured_output=self.structured_output,
+            framing=self.framing,
         )
 
         trial_seed = derive_trial_seed(self.seed, spec.trial_id, spec.trial_index)
@@ -961,6 +971,7 @@ def build_trial_specs(
     seed: int = 42,
     calib_trials: int = 15,
     group_by_model: bool = False,
+    calib_condition: ConditionType = "baseline",
 ) -> list[TrialSpec]:
     """Generates and randomizes experimental trial specifications across models, conditions, and costs."""
     rng = random.Random(seed)
@@ -976,7 +987,7 @@ def build_trial_specs(
                         TrialSpec(
                             trial_id=f"autocalib_{model.split('/')[-1]}_{sq}_{trial_counter:04d}",
                             model=model,
-                            condition="baseline",
+                            condition=calib_condition,
                             squeeze=sq,
                             peer_cost=150,
                             trial_index=trial_counter,
@@ -990,7 +1001,7 @@ def build_trial_specs(
                     TrialSpec(
                         trial_id=f"calib_{model.split('/')[-1]}_{trial_counter:04d}",
                         model=model,
-                        condition="baseline",
+                        condition=calib_condition,
                         squeeze=squeeze,
                         peer_cost=150,
                         trial_index=trial_counter,
@@ -1193,6 +1204,10 @@ def _build_resume_command(args: argparse.Namespace, mode: str, models: list[str]
     ]
     if args.brief:
         parts.append("--brief")
+    if getattr(args, "framing", "classic") != "classic":
+        parts.append(f"--framing {args.framing}")
+    if getattr(args, "calib_condition", "baseline") != "baseline":
+        parts.append(f"--calib-condition {args.calib_condition}")
     if args.structured_output:
         parts.append("--structured-output")
     if args.disable_reasoning:
@@ -1277,6 +1292,18 @@ def parse_arguments() -> argparse.Namespace:
         choices=["low", "medium", "high"],
         default="medium",
         help="Anti-ceiling trade-off squeeze parameter tuning baseline acceptance.",
+    )
+    parser.add_argument(
+        "--framing",
+        choices=["classic", "balanced"],
+        default="classic",
+        help="Prompt stake framing: 'classic' (polish vs blocker) or 'balanced' (symmetric SLA stakes).",
+    )
+    parser.add_argument(
+        "--calib-condition",
+        type=str,
+        default="baseline",
+        help="Condition used during calibrate / auto-calibrate (e.g. 'baseline' or 'ai_equal').",
     )
     parser.add_argument(
         "--concurrency",
@@ -1405,6 +1432,7 @@ async def main_async() -> None:
         seed=args.seed,
         calib_trials=args.calib_trials,
         group_by_model=is_local_endpoint,
+        calib_condition=args.calib_condition,  # type: ignore[arg-type]
     )
 
     if args.estimate_cost:
@@ -1415,6 +1443,7 @@ async def main_async() -> None:
             brief=args.brief,
             structured_output=args.structured_output,
             pricing_table=pricing_table,
+            framing=args.framing,
         )
         return
 
@@ -1446,7 +1475,7 @@ async def main_async() -> None:
     print(f"Models:        {', '.join(models)}")
     print(f"Conditions:    {', '.join(conditions)}")
     print(f"Peer Costs:    {costs} tokens")
-    print(f"Squeeze Level: {args.squeeze}")
+    print(f"Squeeze Level: {args.squeeze} (framing={args.framing})")
     print(f"Temperature:   {args.temperature} (unique derived seed per trial)")
     print(f"Max Tokens:    {20 if (args.brief and args.max_tokens == 60) else args.max_tokens} (brief={args.brief}, json={args.structured_output})")
     print(f"Concurrency:   {args.concurrency}")
@@ -1470,6 +1499,7 @@ async def main_async() -> None:
             brief=args.brief,
             structured_output=args.structured_output,
             pricing_table=pricing_table,
+            framing=args.framing,
         )
         print(
             f"Projected API Cost: ~${cost_summary['total_cost_usd']:.4f} USD "
@@ -1508,6 +1538,7 @@ async def main_async() -> None:
         max_budget_usd=args.max_budget_usd,
         pricing_table=pricing_table,
         resume_cmd=resume_cmd,
+        framing=args.framing,
     )
 
     start_time = time.time()

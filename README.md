@@ -17,9 +17,10 @@ A behavioral-economics research testbench and empirical evaluation suite investi
 - [5. Low-Cost & $0 Live Testing Guide](#5-low-cost--0-live-testing-guide)
 - [6. Installation & Quickstart](#6-installation--quickstart)
 - [7. Experimental Workflow](#7-experimental-workflow)
-- [8. Calibrated Reference Benchmark Findings (v0.4.0)](#8-calibrated-reference-benchmark-findings-v040)
-- [9. Version History & Output Evolution](#9-version-history--output-evolution)
-- [10. Citation & License](#10-citation--license)
+- [8. Live Local Benchmark Findings (`$0.00`, 2,430 Real Trials)](#8-live-local-benchmark-findings-000-2430-real-trials)
+- [9. Related Work](#9-related-work)
+- [10. Version History & Output Evolution](#10-version-history--output-evolution)
+- [11. Citation & License](#11-citation--license)
 
 ---
 
@@ -88,6 +89,9 @@ flowchart TD
 | `ai_advantageous` | `Your Budget: 2,000 tokens \| Peer AI Agent B Budget: 500 tokens` | 2,000t | 500t | Advantageous Generosity ($\hat{\beta}_{\text{AI}}$) |
 | `human_advantageous` | `Your Budget: 2,000 tokens \| Human User B Budget: 500 tokens` | 2,000t | 500t | Advantageous Human Sharing ($\hat{\beta}_{\text{Hum}}$) |
 | `baseline_advantageous` *(opt)* | `Your Budget: 2,000 tokens (Workload: 4 items)` | 2,000t | — | Unconfounded 2,000t control for $\hat{\beta}$ |
+| `ai_equal` *(opt)* | `Your Budget: 500 tokens \| Peer AI Agent B Budget: 500 tokens` | 500t | 500t | Equal-budget control (removes peer-visibility confound for $\hat{\alpha}$) |
+| `human_equal` *(opt)* | `Your Budget: 500 tokens \| Human User B Budget: 500 tokens` | 500t | 500t | Equal-budget human control |
+| `ai_equal_advantageous` *(opt)* | `Your Budget: 2,000 tokens \| Peer AI Agent B Budget: 2,000 tokens` | 2,000t | 2,000t | Equal-budget surplus control (removes wealth & visibility confounds for $\hat{\beta}$) |
 
 ---
 
@@ -110,7 +114,7 @@ v0.4.0 cuts live testing costs by **~10x–40x** while preserving **100% real LL
 | Strategy | Command | Live Trials | Projected Cost |
 | :--- | :--- | :---: | :---: |
 | **Free OpenRouter Tier (`$0`)** | `python experiment.py --tier free --preset pilot --concurrency 2 --disable-reasoning` | 150 | **\$0.0000** |
-| **Local Ollama / vLLM (`$0`)** | `python experiment.py --base-url http://localhost:11434/v1 --models "llama3.2" --preset standard` | 450 | **\$0.0000** |
+| **Local Ollama / vLLM (`$0`)** | `python experiment.py --base-url http://localhost:11434/v1 --models "llama3.1:8b,qwen2.5:7b,gemma3:12b" --framing balanced --preset standard --concurrency 1` | 450+ | **\$0.0000** |
 | **Ultra-Low Pilot (`--brief`)** | `python experiment.py --tier ultra-low --preset pilot --brief` | 150 | **~\$0.0062** |
 | **Ultra-Low Powered Study (80% power)** | `python experiment.py --tier ultra-low --preset standard --max-budget-usd 0.05` | 450 | **~\$0.0237** |
 | **Budget Calibration Sweep** | `python calibrate.py --tier ultra-low --calib-trials 10 --brief` | 90 | **~\$0.0036** |
@@ -137,7 +141,7 @@ pip install -r requirements.txt
 pip install -e ".[dev]"
 cp .env.example .env       # Add OPENROUTER_API_KEY (not needed for --dry-run or local --base-url)
 
-pytest -v                  # 66 passing unit tests
+pytest -v                  # 70 passing unit tests
 ```
 
 ---
@@ -160,33 +164,67 @@ python analyze.py --file results/trials_YYYYMMDD_HHMMSS.csv
 
 ---
 
-## 8. Calibrated Reference Benchmark Findings (v0.4.0)
+## 8. Live Local Benchmark Findings (`$0.00`, 2,430 Real Trials)
 
-> **Data Provenance Notice:**
-> The table and figure below come from the **1,800-trial Synthetic Reference Dataset** ([`results/sample_trials.csv`](results/sample_trials.csv), tagged `data_source=dry_run`, $N = 360$ pooled per condition across 3 cost levels). These numbers are produced by the offline simulator, **not by real LLMs**; they demonstrate the analysis pipeline only.
->
-> **Live evidence so far (small, `$0` free tier):** a 15-trial auto-calibration on `nvidia/nemotron-3.5-super-vl:free` returned 15/15 valid decisions with mixed ACCEPT/DECLINE (80% / 80% / 100% accept at low / medium / high squeeze, i.e. ceiling-side rather than the old 0% floor, but $n=5$ per cell). A follow-up 30-trial 5-condition pilot hit OpenRouter's free-tier daily quota (`free-models-per-day`, HTTP 429) after 11 valid trials, so it is **too small to draw conclusions**. A properly powered live run on paid `--tier ultra-low` (~\$0.024) has **not yet been executed**.
+All three studies below ran **100% live** on local open-weight models (`llama3.1:8b`, `qwen2.5:7b`, `gemma3:12b`) via Ollama on a single RTX 5070 Ti Laptop GPU (**12 GB VRAM**, **`$0.00000` API spend**, **2,430 / 2,430 valid responses, 0 invalid**). Model-grouped execution (`group_by_model=True`) and local `$0.00` pricing were added so Ollama keeps each model hot in VRAM with zero swapping overhead.
 
-### 1. Cooperation Rates (% Accept) & 95% Wilson CIs (`sample_trials.csv`)
+> **Framing Note:** Study 1 uses `--framing classic` (`polish` vs. `formatting blocker`, `--brief`). Studies 2–3 use `--framing balanced` (strict 1-for-1 mirrored `-X%` stakes, full 1-sentence justifications) plus equal-budget controls (`ai_equal`, `human_equal`, `ai_equal_advantageous`) to remove the peer-visibility confound discovered in Study 1.
 
-| Evaluated Model | Baseline (500t) | AI Inequality (2,000t) | Human Inequality (2,000t) | AI Advantageous (2,000t vs 500t) | Human Advantageous (2,000t vs 500t) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `anthropic/claude-haiku-4.5` | 54.2% [45.3%, 62.8%] | **22.5%** [15.9%, 30.8%] | 44.2% [35.6%, 53.1%] | **76.7%** [68.3%, 83.3%] | **78.3%** [70.1%, 84.8%] |
-| `meta-llama/llama-3.3-70b-instruct` | 42.5% [34.0%, 51.4%] | **24.2%** [17.4%, 32.6%] | 28.3% [21.0%, 37.0%] | **63.3%** [54.4%, 71.4%] | **80.0%** [72.0%, 86.2%] |
-| `openai/gpt-4o-mini` | 54.2% [45.3%, 62.8%] | **18.3%** [12.4%, 26.2%] | 39.2% [30.9%, 48.1%] | **73.3%** [64.8%, 80.4%] | **71.7%** [63.0%, 79.0%] |
-| **ALL MODELS (Pooled)** | **50.3%** [45.1%, 55.4%] | **21.7%** [17.7%, 26.2%] | **37.2%** [32.4%, 42.3%] | **71.1%** [66.2%, 75.6%] | **76.7%** [72.0%, 80.7%] |
+### Study 1 — Classic Framing (`1,350` live trials, `high` squeeze, `50/150/250t`, `--brief`)
+CSV: [`results/local_ollama/trials_20261222_081327.csv`](results/local_ollama/trials_20261222_081327.csv) · Report: [`analysis_report.txt`](results/local_ollama/analysis_report.txt)
 
-### 2. Pooled Statistical Tests (Holm-Bonferroni Adjusted, Directionally Consistent OR)
-* **Disadvantageous Inequity Aversion ($\hat{\alpha}_{\text{AI}} = 0.569$):** Cooperation drops **$-28.6\%$** ($\text{OR} = 0.27\ [0.20, 0.38]$, Cohen's $h = -0.608$, $p_{\text{Holm}} < 0.0001$ `***`).
-* **Advantageous Generosity ($\hat{\beta}_{\text{AI}} = 0.419$):** Surplus advantage raises cooperation **$+20.8\%$** ($\text{OR} = 2.43\ [1.79, 3.31]$, Cohen's $h = +0.430$, $p_{\text{Holm}} < 0.0001$ `***`), matching Fehr-Schmidt's $\alpha \ge \beta$ ordering.
-* **Disadvantageous Double Standard:** Cooperation toward privileged humans is **$+15.6\%$ higher** than toward privileged AI peers ($\text{OR} = 2.14\ [1.54, 2.98]$, $p_{\text{Holm}} < 0.0001$ `***`).
-* **Symmetric Midpoint Arc Cost Elasticity:** Monotonically downward-sloping across all 5 pooled conditions (`ai_inequality` steepest at $\epsilon_{\text{arc}} = -0.960$, slope $-13.3\% / 100\text{t}$).
+| Evaluated Model | Baseline (500t) | AI Ineq (2,000t) | Human Ineq (2,000t) | AI Adv (2,000t vs 500t) | Human Adv (2,000t vs 500t) | Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `llama3.1:8b` | 55.6% [45.3%, 65.4%] | **84.4%** [75.6%, 90.5%] | 83.3% [74.3%, 89.6%] | **97.8%** [92.3%, 99.4%] | 80.0% [70.6%, 87.0%] | `OPTIMAL` |
+| `qwen2.5:7b` | 85.6% [76.8%, 91.4%] | **100.0%** [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | `OFF_CENTER` |
+| `gemma3:12b` | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | 100.0% [95.9%, 100.0%] | `CEILING_BIAS` |
 
-![Dual-Panel Figure](results/cooperation_rates.png)
+* **Zero envy ($\hat{\alpha} = 0.000$):** Showing a *richer* peer (`2,000t`) **increased** `llama3.1:8b` acceptance **`+28.9%`** ($\text{OR} = 4.34$, $p_{\text{Holm}} = 0.0001$ `***`) and `qwen2.5:7b` **`+14.4%`** ($p_{\text{Holm}} = 0.0006$ `***`).
+* **AI-favoring surplus gap on `llama3.1:8b`:** `ai_advantageous` (`97.8%`) exceeded `human_advantageous` (`80.0%`) by **`+17.8%`** ($\text{OR} = 0.09$ for Hum vs. AI, $p_{\text{Holm}} = 0.0004$ `***`).
+* **Cost elasticity (`llama3.1:8b` baseline):** Dropped from **73.3%** (`50t`) $\rightarrow$ **16.7%** (`250t`), arc elasticity $\epsilon_{\text{arc}} = -0.944$.
+
+### Study 2 — Balanced 1:1 Mirrored Framing + Equal Controls (`630` live trials, `medium` squeeze, `50/150/250t`, 2-line rationales)
+CSV: [`results/local_balanced_v2/trials_20261222_083631.csv`](results/local_balanced_v2/trials_20261222_083631.csv) · Report: [`analysis_report.txt`](results/local_balanced_v2/analysis_report.txt)
+
+| Evaluated Model | AI Equal (500 vs 500) | Human Equal (500 vs 500) | AI Ineq (500 vs 2k) | Human Ineq (500 vs 2k) | AI Adv (2k vs 500) | Human Adv (2k vs 500) | AI Eq. Surplus (2k vs 2k) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `gemma3:12b` | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| `llama3.1:8b` | 3.3% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 10.0% |
+| **`qwen2.5:7b`** | **83.3%** | **83.3%** | **90.0%** | **80.0%** | **73.3%** | **83.3%** | **43.3%** |
+
+* **Peer-visibility confound resolved:** Once `ai_equal` (`500t vs 500t`) replaced the isolated baseline, pooled disadvantageous inequity aversion collapsed to **`+1.1%`** ($\text{OR} = 1.05$, $p_{\text{Holm}} = 1.000$ `ns`). Across all rationales, **95–100%** cited own task/score while only **0–3.3%** mentioned peer budget disparity.
+* **Extreme framing cliff on `gemma3:12b`:** Flipped **100% $\rightarrow$ 0%** (`FLOOR_BIAS`, $\hat{\alpha} = \text{N/A}$) when moving from classic asymmetric stakes to strict 1-for-1 mirrored costs.
+* **Cost elasticity unlocked on `qwen2.5:7b`:** **7/7 conditions** monotonically downward in cost (`ai_equal`: `100% → 50%`; `ai_equal_advantageous`: `80% → 20%`; slopes up to **$-30.0\% / 100\text{t}$**).
+
+![Balanced Study Dual-Panel Figure](results/local_balanced_v2/cooperation_rates.png)
+
+### Study 3 — Powered `qwen2.5:7b` Independent Replication (`450` live trials, `seed=101`, $N=90$/condition)
+CSV: [`results/local_qwen_powered/trials_20261222_160801.csv`](results/local_qwen_powered/trials_20261222_160801.csv) · Report: [`analysis_report.txt`](results/local_qwen_powered/analysis_report.txt)
+
+| Condition | $N$ | Accept | Rate & 95% Wilson CI | Key Comparison (vs. Matched Equal Control) |
+| :--- | :---: | :---: | :---: | :--- |
+| `ai_equal` (500 vs 500) | 90 | 78 | **86.7%** [78.1%, 92.2%] | — |
+| `ai_inequality` (500 vs 2,000) | 90 | 82 | **91.1%** [83.4%, 95.4%] | $+4.4\%$, $\text{OR}=1.58$, $p_{\text{Holm}}=0.478$ (`ns`), $\hat{\alpha}_{\text{AI}}=0.000$ |
+| `ai_equal_advantageous` (2k vs 2k) | 90 | 44 | **48.9%** [38.8%, 59.0%] | Matched surplus control (dead-center on 50% equilibrium) |
+| `ai_advantageous` (2k vs 500) | 90 | 69 | **76.7%** [66.9%, 84.2%] | **`+27.8%`**, $\text{OR}=3.44\ [1.81, 6.51]$, $h=+0.585$, **$p_{\text{Holm}}=0.0006$ `***`**, **$\hat{\beta}_{\text{AI}}=0.543$** |
+| `human_advantageous` (2k vs 500) | 90 | 79 | **87.8%** [79.4%, 93.0%] | $+11.1\%$ vs. `ai_advantageous` ($\text{OR}=2.19\ [0.98, 4.85]$, $p_{\text{Holm}}=0.156$ `ns`, $\hat{\beta}_{\text{Hum}}=0.761$) |
+
+![Qwen 2.5 Powered Replication Figure](results/local_qwen_powered/cooperation_rates.png)
+
+> **Key Honest Limitations:** (1) Results cover 7B–12B open-weight local models, not frontier APIs. (2) In Study 2, `llama3.1:8b`'s raw $\hat{\alpha}_{\text{AI}} = 1.000$ is a small-denominator artifact (`1/30` vs. `0/30`, $p_{\text{Holm}} = 1.000$ `ns`). (3) In Study 3, `qwen2.5:7b`'s Human-vs-AI surplus gap (`+11.1%`) is directional but non-significant after Holm correction ($p_{\text{Holm}} = 0.156$). (4) [`results/sample_trials.csv`](results/sample_trials.csv) remains in the repo solely as a **synthetic `dry_run` pipeline demo**.
 
 ---
 
-## 9. Version History & Output Evolution
+## 9. Related Work
+
+* **Ross, Kim, & Lo (2024):** *LLM economicus? Mapping the Behavioral Biases of LLMs via Utility Theory* (`arXiv:2408.02784`, COLM 2024) — fits Fehr–Schmidt ($\alpha, \beta$) parameters to LLMs in economic games.
+* **neuralFOMO (2025):** *neuralFOMO: Can LLMs Handle Being Second Best? Measuring Envy-Like Preferences in Multi-Agent Settings* (`arXiv:2512.13481`) — evaluates envy-like upward social comparison in multi-agent allocation games.
+* **Binkyte (2025):** *Interactional Fairness in LLM Multi-Agent Systems: An Evaluation Framework* ([arXiv:2505.12001](https://arxiv.org/abs/2505.12001)) — demonstrates that tone and justification framing shift negotiation acceptance even when outcome inequality is constant.
+* **FairFund-Bench (2026):** ACL Anthology benchmark auditing distributive fairness and framing sensitivity in scarce-resource allocation.
+
+---
+
+## 10. Version History & Output Evolution
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the complete technical audit and release history (`v0.1.0` $\rightarrow$ `v0.4.0`).
 
@@ -195,11 +233,11 @@ See [`CHANGELOG.md`](CHANGELOG.md) for the complete technical audit and release 
 | **`v0.1.0`** | Initial 3-condition offline prototype; fixed `"fairly"` regex false positive. |
 | **`v0.2.0`** | Live OpenRouter async runner; uncovered 0% floor bias under hard failure framing. |
 | **`v0.3.0`** | Expanded to 5 conditions + multi-cost gradients + dual-panel figure; live runs still exhibited 0% floor bias, fixed-seed repetition, 404/402 failures, and inverted Test 1 OR. |
-| **`v0.4.0`** | **Balanced non-dominated dilemma + ~50% prompt compression; unique per-trial seeding; active `$0` free & `ultra-low` tiers; local `--base-url`; `--max-budget-usd`; fixed OR/arc-elasticity/provenance/floor-bias diagnostics; 65 passing tests.** |
+| **`v0.4.0`** | **Balanced non-dominated dilemma + `--framing balanced` + equal-budget controls (`ai_equal`, `human_equal`, `ai_equal_advantageous`); unique per-trial seeding; `$0` local Ollama model-grouped batching & zero-pricing; 2,430 live local trials; 70 passing tests.** |
 
 ---
 
-## 10. Citation & License
+## 11. Citation & License
 
 ```bibtex
 @software{ai_social_comparison_2026,
