@@ -1,11 +1,16 @@
 cff-version: 1.2.0
-message: "If you use this benchmark or experimental methodology in your research, please cite it as below."
-authors:
-  - family-names: "AI Social Comparison Contributors"
+message: "If you use this benchmark, dataset, or experimental methodology in your research, please cite it as below."
 title: "ai-social-comparison: Investigating Inequity Aversion and Social Comparison in Large Language Models"
-version: 0.1.0
-date-released: 2026-11-12
+version: 0.4.1
+date-released: 2026-12-22
+authors:
+  - family-names: "Fonseca"
+    given-names: "Darryll"
+    affiliation: "Warwick Business School, University of Warwick"
+repository-code: "https://github.com/darryll-git/ai-social-comparison"
 url: "https://github.com/darryll-git/ai-social-comparison"
+license: "MIT"
+doi: "10.5281/zenodo.25837835"
 keywords:
   - large language models
   - behavioral economics
@@ -13,3 +18,4 @@ keywords:
   - social comparison
   - multi-agent systems
   - ai alignment
+  - evaluations

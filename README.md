@@ -3,7 +3,8 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![OpenRouter](https://img.shields.io/badge/API-OpenRouter%20%7C%20Local-7952b3.svg)](https://openrouter.ai/)
-[![Version: 0.4.0](https://img.shields.io/badge/version-0.4.0-green.svg)](CHANGELOG.md)
+[![Version: 0.4.1](https://img.shields.io/badge/version-0.4.1-green.svg)](CHANGELOG.md)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25837835.svg)](https://doi.org/10.5281/zenodo.25837835)
 
 A behavioral-economics research testbench and empirical evaluation suite investigating **inequity aversion (Fehr & Schmidt, 1999), noblesse oblige, and social comparison** in Large Language Models (LLMs) via OpenRouter or `$0` local OpenAI-compatible endpoints (Ollama, vLLM, LM Studio).
 

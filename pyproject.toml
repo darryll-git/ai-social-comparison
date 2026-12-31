@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-social-comparison"
-version = "0.4.0"
+version = "0.4.1"
 description = "Behavioral economics experiment testing inequity aversion and social comparison in LLMs via OpenRouter or local OpenAI-compatible endpoints."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
-    { name = "AI Social Comparison Research Team" }
+    { name = "Darryll Fonseca" }
 ]
 keywords = [
     "large-language-models",
